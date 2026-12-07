@@ -1,84 +1,191 @@
-# ECE 285 UCSD - Spring'23 - Final Project
-# Low Light Enhancement And Object Detection
+# Luminet
 
-A Project By -
+**Low Light Enhancement using Zero-DCE, Edge Detection, Depth Estimation, YOLO Object Detection and Collision-Risk Warning**
 
-1) Sai Kaushik Soma - (PID A59020013)
-2) Venkata Harsha Vardhan Gangala - (PID A59019872)
-<br>
+**Team:** Vidhi Singh, Shamita Dhamankar, Blythe Pinto
 
-# Project Description
+---
 
-This project presents a novel approach to enhance visibility and enable object detection in low-light and twilight scenarios. We employ the Zero-DCE method, a deep learning-based approach, to effectively enhance low-light images by improving their brightness, contrast, and color balance. By extending this technique to twilight images, we bridge the gap between low-light and twilight conditions. Additionally, we utilize the YOLOv3 object detection algorithm, pretrained on the COCO dataset, to detect objects in the enhanced twilight images. The experimental results demonstrate the effectiveness of our approach in significantly improving visibility, preserving details, and accurately detecting objects in challenging low-light and twilight scenarios. This comprehensive solution holds promise for applications in surveillance, autonomous driving, and nighttime image analysis, where accurate object detection under challenging lighting conditions is crucial.
-<br>
+## Project Description
 
-# Installation
-To install Python dependencies and modules, use
-```bash
-pip install -r requirements.txt
+Luminet is a full-stack web application for improving what can be seen and detected in low-light images. A dark image is brightened with the Zero-DCE deep curve estimation network. The enhanced image is then passed through edge detection, depth estimation and object detection, and the website reports measurable results such as processing speed, brightness, entropy and Near/Medium/Far pixel counts.
+
+A separate section of the website applies the same enhancement to night-time road scenes and adds a proximity-based collision-risk warning for vehicles and pedestrians.
+
+## Features
+
+- Upload a JPG or PNG image (up to 10 MB), or pick an image from the **Dataset** tab.
+- Results shown one below the other: original, enhanced, edge map, YOLO detections, depth map and Near/Medium/Far depth levels.
+- Pixel counts and percentages for Far, Medium and Near regions.
+- Metric cards with units and ideal values, coloured green when the ideal is met.
+- **Collision Risk** section for road images, with High risk, Caution and Safe labels and written warnings.
+- Loading spinners, file validation and clear error messages. If one stage fails, the other stages still show, and a warning explains what failed.
+
+## Workflow
+
+```mermaid
+flowchart LR
+    A[Upload image or pick from dataset] --> B[Zero-DCE enhancement]
+    B --> C[Canny edge detection]
+    B --> D[MiDaS depth estimation]
+    B --> E[YOLOv8n object detection]
+    C --> F[Results and metrics]
+    D --> F
+    E --> F
 ```
 
-# Dataset
-a) Low-Light Dataset: The Low-Light (LoL) dataset is a challenging benchmark for evaluating
-low-light image enhancement methods. It consists of 500 pairs of low-light and correspond-
-ing normal-light images, covering a diverse range of scenes and lighting conditions. The
-dataset has been used to evaluate the performance of various low-light image enhancement
-algorithms, including deep learning-based methods. Due to its realistic and challenging na-
-ture, the LoL dataset has become a popular benchmark for researchers working on low-light
-image enhancement.
-<br>
-<br>
-b) Dark-Face Dataset: Dark Face is a dataset containing images captured in both dark and
-normal lighting conditions. The dataset contains a total of 789 image pairs, where each pair
-consists of a dark image and a corresponding normal image. The dataset was designed to
-evaluate image enhancement algorithms that aim to improve the visibility and quality of
-dark images. The dataset also includes ground truth images for evaluation purposes.
- <br>
- <br>
- c) The COCO (Common Objects in Context) dataset is a popular and widely used dataset for object detection and segmentation tasks in computer vision. It consists of over 200,000 labeled images with more than 80 object categories, covering various everyday objects and scenes. The dataset includes bounding box annotations for object localization, segmentation masks for pixel-level labeling, and captions for image captioning. Its comprehensive and diverse nature makes it valuable for training and evaluating models in the field of computer vision.
+1. The user uploads an image or selects one from the Dataset tab in the React frontend.
+2. Axios sends the image to the Flask backend (`POST /api/process`).
+3. The backend enhances the image with Zero-DCE, then runs edge detection, depth estimation and object detection on the enhanced result.
+4. The backend returns the processed images and the metrics, and the frontend displays them.
 
- # Zero DCE (Low Light Enhancement)
+**Collision section:** the user uploads a road image (`POST /api/collision`). The image is enhanced, YOLO detects vehicles and pedestrians, depth is estimated, and the backend returns the risk image with a list of warnings.
 
-ZERO-DCE framework is devised with Deep Curve Estimation Network (DCE-Net) that estimates a group of Light-Enhancement curves (LE-curves) that best fit the input image.It is a neural network that is designed to learn the relationship between an input low-light image and its corresponding curve parameter maps. These maps represent the best-fitting curves for the input image. The network is composed of seven convolutional layers with 32 kernels each,
-which are activated using the ReLU function. The last convolutional layer is followed by the Tanh activation function, which generates 24 parameter maps for eight iterations. Each iteration requires three parameter maps for the three color channels. The Zero DCE-Net is a lightweight network with
-symmetrical concatenation.
+## Technologies Used
 
-![electronics-11-02750-g002](https://github.com/somakaushik98/Low_light_enhancement_and_ObjectDetection/assets/63076797/35d7be80-8163-4edb-99c1-fa7d51513e90)
+| Layer | Technology | Used for |
+|---|---|---|
+| Frontend | React with Vite | User interface and components |
+| Frontend | Tailwind CSS | Styling and responsive layout |
+| Frontend | Axios | Communication with the Flask API |
+| Backend | Python, Flask | REST API and pipeline orchestration |
+| Enhancement | PyTorch, Zero-DCE | Low-light image enhancement |
+| Depth | PyTorch, MiDaS (small) | Monocular depth estimation |
+| Detection | Ultralytics YOLOv8n | Object detection |
+| Image processing | OpenCV, NumPy | Canny edges, colour maps, drawing |
+| Metrics | scikit-image | PSNR and SSIM functions (`metrics.py`) |
 
+## How Each Stage Works
 
-# YOLOv3 (Object Detection)
+**1. Enhancement (Zero-DCE).** A small network of seven convolutional layers (32 channels each) predicts 24 curve-parameter maps. They are applied as eight successive light-enhancement curves to brighten the image without needing paired training data. It runs on CPU.
 
-YOLOv3, short for You Only Look Once version 3, is a popular object detection algorithm that employs a single deep neural network to achieve real-time and accurate object recognition in images and videos. It divides the input image into a grid and predicts bounding boxes and class probabilities for multiple objects within each grid cell, enabling efficient detection across the entire image. YOLOv3 employs a feature pyramid network and three detection scales to handle objects of different sizes, enhancing its ability to detect both small and large objects. Additionally, it incorporates anchor boxes to improve localization precision. With its efficient architecture and strong performance, YOLOv3 has become widely adopted for various computer vision tasks, including autonomous driving, surveillance systems, and interactive applications.
+**2. Edge detection.** Grayscale conversion, Gaussian blur (5 x 5) and Canny edge detection (thresholds 50 and 150).
 
- # Directory Structure
+**3. Depth estimation.** MiDaS small predicts relative depth. Values are scaled to 0 to 1 (2nd to 98th percentile) and smoothed. Pixels below 0.33 are Far, 0.33 to 0.66 are Medium and 0.66 or above are Near. The page shows a smooth depth map and the Near/Medium/Far map with pixel counts.
 
- 1) Final_project_1.ipynb : The Jupyter Notebook consists of complete project pipeline starting from data preprocessing to final object detection after light enhancement. <br>
- 2) app.py : A webapp built using streamlit where we developed an UI to test our model and present our results. <br>
- 3) coco.names : It is a text file in YOLOv3 containing the names of objects the model can detect from the COCO dataset, providing labels for detected objects during inference. <br>
- 4) lowlightenhancement.py : The python script is utilised to import the necessary functions related to low light enhancement while building our webapp.
- 5) objectDetection.py : The python script is utilised to import the necessary functions related to object detection using yolo while building our webapp.
- 6) yolov3.cfg : It is a configuration file in YOLO models, specifying the network architecture and parameters.
-It defines how the model is structured and operates during training and inference.
+**4. Object detection.** YOLOv8n (confidence 0.25, input size 640) on the enhanced image.
 
+**5. Collision-risk warning (road section).** For each detected vehicle or pedestrian:
 
-# Project Workflow
+- **Size:** the box height divided by the image height is the main cue for how close the object is.
+- **Depth:** the median depth inside the box helps when the box is already reasonably large.
+- **Position:** the middle half of the image is treated as the driving path.
 
-![WhatsApp Image 2023-06-12 at 00 26 44](https://github.com/somakaushik98/Low_light_enhancement_and_ObjectDetection/assets/63076797/22698657-7888-4bff-af86-7baf1f1da884)
+An object that is in the path and very close is **High risk**. One that is in the path and close, or a very large object beside the vehicle, is **Caution**. Everything else is **Safe**. The thresholds are tuned by hand and are listed at the top of `backend/collision.py`.
 
-1) After installation of necessary libraries we run the following command.
-   ```bash
-   streamlit run app.py
-   ```
-2) Once the webapp is hosted locally we provide a dark input image as the input image file.
-3) Then we are prompted to choose between Denoising and Without Denoising.
-4) Finally the outputs are displayed on the UI of the webapp.
+## Metrics
 
-# Results 
-![Untitled Diagram drawio (1)](https://github.com/somakaushik98/Low_light_enhancement_and_ObjectDetection/assets/63076797/df587ee0-9d0a-4d11-b383-0924c208dc05)
+| Metric | Unit | Ideal value shown on the card |
+|---|---|---|
+| Pipeline speed | FPS | 24 to 30 or more (real-time) |
+| Zero-DCE speed | FPS | 24 to 30 or more (real-time) |
+| Total time | s | under 0.04 s per frame (real-time) |
+| Brightness (original / enhanced) | out of 255 | about 100 to 140 (well exposed) |
+| Entropy (original / enhanced) | bits | higher is better; natural images about 6.5 to 7.5 (max 8) |
+| Objects detected | count | not applicable |
+| Far / Medium / Near pixels | pixels and % | not applicable |
 
-# Demo
+The ideal values are general guidance and not benchmarks from our own experiments. Speeds are measured on CPU, excluding model loading, so they are far below real-time on a laptop. A GPU would be much faster. PSNR and SSIM need a normal-light reference image of the same scene, so they are not shown for uploaded images.
 
-https://github.com/somakaushik98/Low_light_enhancement_and_ObjectDetection/assets/63076797/1bf45b58-2c48-430e-9765-666ce2d7714d
+## API Endpoints
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/api/health` | Checks that the backend is running |
+| POST | `/api/process` | Runs the full pipeline on an uploaded image |
+| GET | `/api/dataset` | Lists the images in the dataset folder |
+| GET | `/api/dataset/image/<kind>/<name>` | Returns one dataset image |
+| POST | `/api/collision` | Collision-risk warning for a road image |
+
+## Project Structure
+
+```
+Luminet/
+├── .gitignore
+├── README.md
+└── Low_light_enhancement_and_ObjectDetection-main/
+    ├── backend/
+    │   ├── app.py            Flask routes for the main pipeline
+    │   ├── pipeline.py       Zero-DCE, edges, depth, YOLO
+    │   ├── metrics.py        Brightness, entropy, PSNR and SSIM functions
+    │   ├── collision.py      Collision-risk warning
+    │   ├── dataset.py        Dataset browsing routes
+    │   ├── requirements.txt
+    │   ├── models/           zero_dce.pth goes here
+    │   └── dataset/          low/ and high/ image folders
+    ├── frontend/
+    │   └── src/
+    │       ├── App.jsx
+    │       └── components/   UploadBox, ResultPanel, MetricCard,
+    │                         DepthSection, DatasetPicker, CollisionPage
+    └── (original prototype files from the base project, kept for reference)
+```
+
+## Installation and Running
+
+**Requirements:** Python 3.10 or newer (tested with 3.12) and Node.js 20 or newer.
+
+### 1. Backend
+
+```bash
+cd Low_light_enhancement_and_ObjectDetection-main/backend
+python -m pip install -r requirements.txt
+```
+
+`requirements.txt` contains: `flask`, `numpy`, `opencv-python`, `pillow`, `scikit-image`, `torch`, `torchvision`, `timm`, `ultralytics`.
+
+Download the pretrained Zero-DCE weights `Epoch99.pth` from the official repository (`Zero-DCE_code/snapshots` folder at github.com/Li-Chongyi/Zero-DCE), put it in `backend/models/` and rename it to `zero_dce.pth`.
+
+Start the backend:
+
+```bash
+python app.py
+```
+
+It runs on http://127.0.0.1:5000. On the first run, MiDaS (through `torch.hub`) and `yolov8n.pt` download automatically, so an internet connection is needed once.
+
+### 2. Frontend
+
+Open a second terminal:
+
+```bash
+cd Low_light_enhancement_and_ObjectDetection-main/frontend
+npm install
+npm run dev
+```
+
+Open http://localhost:5173 in the browser. Keep both terminals running.
+
+### 3. Dataset tab (optional)
+
+Copy paired images into `backend/dataset/low` (dark images) and `backend/dataset/high` (normal-light images) with identical filenames. We used the 15 test pairs (`eval15`) of the LoL dataset.
+
+## Datasets
+
+- **LoL (Low-Light) dataset:** 500 pairs of low-light and normal-light images, used for testing the Dataset tab.
+- **BDD100K night-time subset** (Roboflow Universe) and **ExDark:** night-time road and street images used to test the collision section.
+
+## Limitations
+
+- Processing runs on CPU, so one image takes several seconds, and the first request after starting the server is slower because the models load.
+- Depth is relative and is scaled per image. It is not a distance in metres.
+- The collision warning is an experimental proximity indicator based on object size, depth and position. It works on single images, so it has no tracking, relative velocity or time-to-collision, and it is not a validated safety system.
+
+## Team
+
+- Vidhi Singh
+- Shamita Dhamankar
+- Blythe Pinto
+
+## Acknowledgements and References
+
+- **Base project:** the original low-light enhancement and object detection prototype (Zero-DCE model code, YOLOv3 pipeline, Jupyter notebook and Streamlit app) is by Sai Kaushik Soma and Venkata Harsha Vardhan Gangala, ECE 285, UC San Diego, Spring 2023 (github.com/somakaushik98/Low_light_enhancement_and_ObjectDetection). Luminet extends it with a React and Flask web application, edge detection, depth estimation, YOLOv8 and a collision-risk warning.
+- **Zero-DCE:** Guo et al., "Zero-Reference Deep Curve Estimation for Low-Light Image Enhancement", CVPR 2020 (github.com/Li-Chongyi/Zero-DCE).
+- **MiDaS:** Ranftl et al., monocular depth estimation (github.com/isl-org/MiDaS).
+- **YOLOv8:** Ultralytics (github.com/ultralytics/ultralytics).
+- **LoL dataset:** Wei et al., "Deep Retinex Decomposition for Low-Light Enhancement", BMVC 2018.
+- **ExDark:** Loh and Chan, "Getting to know low-light images with the Exclusively Dark dataset".
+- **BDD100K:** Yu et al., a large-scale diverse driving video database.
 
 
 
