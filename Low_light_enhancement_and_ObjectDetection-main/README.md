@@ -12,6 +12,27 @@ Luminet is a full-stack web application for improving what can be seen and detec
 
 A separate section of the website applies the same enhancement to night-time road scenes and adds a proximity-based collision-risk warning for vehicles and pedestrians.
 
+## Datasets
+
+Luminet was developed and tested on two datasets that cover the two parts of the project: paired low-light photographs for the enhancement pipeline, and night-time driving scenes for the collision-risk warning.
+
+```mermaid
+flowchart LR
+    A["LoL dataset<br/>500 low-light / normal-light pairs"] --> B["Enhancement testing<br/>Dataset tab: 15 test pairs"]
+    C["BDD100K night-time subset<br/>3,077 annotated images"] --> D["Collision-risk testing<br/>night-time road scenes"]
+    B --> E["Luminet pipeline"]
+    D --> E
+```
+
+| | LoL (Low-Light) dataset | BDD100K night-time subset |
+|---|---|---|
+| **What it is** | A benchmark of real low-light photographs, each with a matching normal-light photograph of the same scene | The night-time part of BDD100K, a large driving dataset recorded from moving vehicles in diverse conditions |
+| **Size** | 500 image pairs (485 for training, 15 for testing) | 3,077 images with object-detection annotations |
+| **Image type** | Low-light and normal-light photographs of the same scene, captured with different exposure settings | Forward-facing driving frames at night: street lights, headlights, vehicles and pedestrians |
+| **Used in Luminet for** | Testing the Zero-DCE enhancement on paired low-light images through the Dataset tab (the 15 test pairs) | Testing detection, depth and the collision-risk warning on realistic night-time road scenes |
+| **Why we chose it** | Its paired images show clearly how much an image improves after enhancement | It matches the intended use: night-time driving, where visibility and detection matter most |
+| **Reference** | Wei et al., "Deep Retinex Decomposition for Low-Light Enhancement", BMVC 2018 | Yu et al., "BDD100K: A Diverse Driving Dataset for Heterogeneous Multitask Learning", CVPR 2020. Night-time subset from Roboflow Universe, public domain |
+
 ## Features
 
 - Upload a JPG or PNG image (up to 10 MB), or pick an image from the **Dataset** tab.
@@ -21,43 +42,106 @@ A separate section of the website applies the same enhancement to night-time roa
 - **Collision Risk** section for road images, with High risk, Caution and Safe labels and written warnings.
 - Loading spinners, file validation and clear error messages. If one stage fails, the other stages still show, and a warning explains what failed.
 
-## Workflow
+## System Architecture
 
 ```mermaid
 flowchart LR
-    A[Upload image or pick from dataset] --> B[Zero-DCE enhancement]
-    B --> C[Canny edge detection]
-    B --> D[MiDaS depth estimation]
-    B --> E[YOLOv8n object detection]
-    C --> F[Results and metrics]
-    D --> F
-    E --> F
+    subgraph FE["Frontend: React + Vite + Tailwind CSS"]
+        U["Upload image<br/>or pick from dataset"]
+        R["Results page<br/>images + metric cards"]
+    end
+    subgraph BE["Backend: Flask REST API"]
+        P["Processing pipeline<br/>PyTorch + OpenCV + YOLOv8"]
+    end
+    U -- "Axios POST request" --> P
+    P -- "JSON: images + metrics" --> R
 ```
 
-1. The user uploads an image or selects one from the Dataset tab in the React frontend.
-2. Axios sends the image to the Flask backend (`POST /api/process`).
-3. The backend enhances the image with Zero-DCE, then runs edge detection, depth estimation and object detection on the enhanced result.
-4. The backend returns the processed images and the metrics, and the frontend displays them.
+## Processing Pipeline
 
-**Collision section:** the user uploads a road image (`POST /api/collision`). The image is enhanced, YOLO detects vehicles and pedestrians, depth is estimated, and the backend returns the risk image with a list of warnings.
+```mermaid
+flowchart TD
+    IN["Low-light input image"] --> N
+
+    subgraph ZD["Stage 1: Zero-DCE enhancement"]
+        direction TB
+        N["DCE-Net<br/>7 convolution layers, 32 channels, ReLU<br/>symmetric skip connections, Tanh output"]
+        M["24 curve parameter maps<br/>8 iterations x 3 colour channels"]
+        C["Iterative light-enhancement curves<br/>LE(x) = x + A(x² - x), applied 8 times"]
+        N --> M --> C
+    end
+
+    C --> EN["Enhanced image"]
+
+    EN --> E1
+    EN --> D1
+    EN --> Y1
+
+    subgraph ED["Stage 2: Edge detection"]
+        direction TB
+        E1["Grayscale"] --> E2["Gaussian blur 5x5"] --> E3["Canny edge map"]
+    end
+
+    subgraph DP["Stage 3: Depth estimation"]
+        direction TB
+        D1["MiDaS small<br/>relative depth"] --> D2["Normalise to 0 - 1"] --> D3["Far / Medium / Near<br/>pixel classes"]
+    end
+
+    subgraph OD["Stage 4: Object detection"]
+        direction TB
+        Y1["YOLOv8n<br/>confidence 0.25"] --> Y2["Bounding boxes + class labels"]
+    end
+
+    E3 --> OUT
+    D3 --> OUT
+    Y2 --> OUT
+    OUT["Results: processed images + metrics<br/>speed, brightness, entropy, pixel counts, objects"]
+```
+
+## Collision-Risk Model
+
+```mermaid
+flowchart LR
+    A["Road image"] --> B["Zero-DCE<br/>enhancement"]
+    B --> C["YOLOv8n<br/>vehicles and pedestrians"]
+    B --> D["MiDaS<br/>relative depth"]
+    C --> E["For each detected object"]
+    D --> E
+    E --> F["Size<br/>box height / image height"]
+    E --> G["Depth<br/>median inside the box"]
+    E --> H["Position<br/>inside the central driving path?"]
+    F --> I{"Risk decision"}
+    G --> I
+    H --> I
+    I -- "in path and very close" --> J["HIGH RISK"]
+    I -- "in path and close,<br/>or very large beside the vehicle" --> K["CAUTION"]
+    I -- "otherwise" --> L["SAFE"]
+
+    classDef high fill:#fecaca,stroke:#dc2626,color:#111
+    classDef caution fill:#fed7aa,stroke:#ea580c,color:#111
+    classDef safe fill:#bbf7d0,stroke:#16a34a,color:#111
+    class J high
+    class K caution
+    class L safe
+```
 
 ## Technologies Used
 
 | Layer | Technology | Used for |
 |---|---|---|
-| Frontend | React with Vite | User interface and components |
+| Frontend | React with Vite | User interface and reusable components |
 | Frontend | Tailwind CSS | Styling and responsive layout |
 | Frontend | Axios | Communication with the Flask API |
 | Backend | Python, Flask | REST API and pipeline orchestration |
 | Enhancement | PyTorch, Zero-DCE | Low-light image enhancement |
 | Depth | PyTorch, MiDaS (small) | Monocular depth estimation |
 | Detection | Ultralytics YOLOv8n | Object detection |
-| Image processing | OpenCV, NumPy | Canny edges, colour maps, drawing |
-| Metrics | scikit-image | PSNR and SSIM functions (`metrics.py`) |
+| Image processing | OpenCV, NumPy | Edge detection, colour maps, drawing |
+| Metrics | scikit-image | Image-quality metrics (PSNR and SSIM) |
 
 ## How Each Stage Works
 
-**1. Enhancement (Zero-DCE).** A small network of seven convolutional layers (32 channels each) predicts 24 curve-parameter maps. They are applied as eight successive light-enhancement curves to brighten the image without needing paired training data. It runs on CPU.
+**1. Enhancement (Zero-DCE).** A small network of seven convolutional layers (32 channels each, ReLU) with symmetric skip connections predicts 24 curve-parameter maps through a final Tanh layer. They are applied as eight successive light-enhancement curves, one per iteration with three maps for the three colour channels, which brightens the image without needing paired training data. It runs on CPU.
 
 **2. Edge detection.** Grayscale conversion, Gaussian blur (5 x 5) and Canny edge detection (thresholds 50 and 150).
 
@@ -65,13 +149,13 @@ flowchart LR
 
 **4. Object detection.** YOLOv8n (confidence 0.25, input size 640) on the enhanced image.
 
-**5. Collision-risk warning (road section).** For each detected vehicle or pedestrian:
+**5. Collision-risk warning.** For each detected vehicle or pedestrian:
 
 - **Size:** the box height divided by the image height is the main cue for how close the object is.
 - **Depth:** the median depth inside the box helps when the box is already reasonably large.
 - **Position:** the middle half of the image is treated as the driving path.
 
-An object that is in the path and very close is **High risk**. One that is in the path and close, or a very large object beside the vehicle, is **Caution**. Everything else is **Safe**. The thresholds are tuned by hand and are listed at the top of `backend/collision.py`.
+An object that is in the path and very close is **High risk**. One that is in the path and close, or a very large object beside the vehicle, is **Caution**. Everything else is **Safe**. The thresholds are tuned by hand.
 
 ## Metrics
 
@@ -85,91 +169,14 @@ An object that is in the path and very close is **High risk**. One that is in th
 | Objects detected | count | not applicable |
 | Far / Medium / Near pixels | pixels and % | not applicable |
 
-The ideal values are general guidance and not benchmarks from our own experiments. Speeds are measured on CPU, excluding model loading, so they are far below real-time on a laptop. A GPU would be much faster. PSNR and SSIM need a normal-light reference image of the same scene, so they are not shown for uploaded images.
-
-## API Endpoints
-
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | `/api/health` | Checks that the backend is running |
-| POST | `/api/process` | Runs the full pipeline on an uploaded image |
-| GET | `/api/dataset` | Lists the images in the dataset folder |
-| GET | `/api/dataset/image/<kind>/<name>` | Returns one dataset image |
-| POST | `/api/collision` | Collision-risk warning for a road image |
-
-## Project Structure
-
-```
-Luminet/
-├── .gitignore
-├── README.md
-└── Low_light_enhancement_and_ObjectDetection-main/
-    ├── backend/
-    │   ├── app.py            Flask routes for the main pipeline
-    │   ├── pipeline.py       Zero-DCE, edges, depth, YOLO
-    │   ├── metrics.py        Brightness, entropy, PSNR and SSIM functions
-    │   ├── collision.py      Collision-risk warning
-    │   ├── dataset.py        Dataset browsing routes
-    │   ├── requirements.txt
-    │   ├── models/           zero_dce.pth goes here
-    │   └── dataset/          low/ and high/ image folders
-    ├── frontend/
-    │   └── src/
-    │       ├── App.jsx
-    │       └── components/   UploadBox, ResultPanel, MetricCard,
-    │                         DepthSection, DatasetPicker, CollisionPage
-    └── (original prototype files from the base project, kept for reference)
-```
-
-## Installation and Running
-
-**Requirements:** Python 3.10 or newer (tested with 3.12) and Node.js 20 or newer.
-
-### 1. Backend
-
-```bash
-cd Low_light_enhancement_and_ObjectDetection-main/backend
-python -m pip install -r requirements.txt
-```
-
-`requirements.txt` contains: `flask`, `numpy`, `opencv-python`, `pillow`, `scikit-image`, `torch`, `torchvision`, `timm`, `ultralytics`.
-
-Download the pretrained Zero-DCE weights `Epoch99.pth` from the official repository (`Zero-DCE_code/snapshots` folder at github.com/Li-Chongyi/Zero-DCE), put it in `backend/models/` and rename it to `zero_dce.pth`.
-
-Start the backend:
-
-```bash
-python app.py
-```
-
-It runs on http://127.0.0.1:5000. On the first run, MiDaS (through `torch.hub`) and `yolov8n.pt` download automatically, so an internet connection is needed once.
-
-### 2. Frontend
-
-Open a second terminal:
-
-```bash
-cd Low_light_enhancement_and_ObjectDetection-main/frontend
-npm install
-npm run dev
-```
-
-Open http://localhost:5173 in the browser. Keep both terminals running.
-
-### 3. Dataset tab (optional)
-
-Copy paired images into `backend/dataset/low` (dark images) and `backend/dataset/high` (normal-light images) with identical filenames. We used the 15 test pairs (`eval15`) of the LoL dataset.
-
-## Datasets
-
-- **LoL (Low-Light) dataset:** 500 pairs of low-light and normal-light images, used for testing the Dataset tab.
-- **BDD100K night-time subset** (Roboflow Universe) and **ExDark:** night-time road and street images used to test the collision section.
+The ideal values are general guidance and not benchmarks from our own experiments. Speeds are measured on CPU, excluding model loading, so they are far below real-time on a laptop. A GPU would be much faster.
 
 ## Limitations
 
 - Processing runs on CPU, so one image takes several seconds, and the first request after starting the server is slower because the models load.
 - Depth is relative and is scaled per image. It is not a distance in metres.
 - The collision warning is an experimental proximity indicator based on object size, depth and position. It works on single images, so it has no tracking, relative velocity or time-to-collision, and it is not a validated safety system.
+- The thresholds were tuned by hand on a small number of sample images.
 
 ## Team
 
@@ -177,17 +184,10 @@ Copy paired images into `backend/dataset/low` (dark images) and `backend/dataset
 - Shamita Dhamankar
 - Blythe Pinto
 
-## Acknowledgements and References
+## References
 
-- **Base project:** the original low-light enhancement and object detection prototype (Zero-DCE model code, YOLOv3 pipeline, Jupyter notebook and Streamlit app) is by Sai Kaushik Soma and Venkata Harsha Vardhan Gangala, ECE 285, UC San Diego, Spring 2023 (github.com/somakaushik98/Low_light_enhancement_and_ObjectDetection). Luminet extends it with a React and Flask web application, edge detection, depth estimation, YOLOv8 and a collision-risk warning.
-- **Zero-DCE:** Guo et al., "Zero-Reference Deep Curve Estimation for Low-Light Image Enhancement", CVPR 2020 (github.com/Li-Chongyi/Zero-DCE).
-- **MiDaS:** Ranftl et al., monocular depth estimation (github.com/isl-org/MiDaS).
+- **Zero-DCE:** Guo et al., "Zero-Reference Deep Curve Estimation for Low-Light Image Enhancement", CVPR 2020.
+- **MiDaS:** Ranftl et al., "Towards Robust Monocular Depth Estimation: Mixing Datasets for Zero-Shot Cross-Dataset Transfer", TPAMI 2022.
 - **YOLOv8:** Ultralytics (github.com/ultralytics/ultralytics).
 - **LoL dataset:** Wei et al., "Deep Retinex Decomposition for Low-Light Enhancement", BMVC 2018.
-- **ExDark:** Loh and Chan, "Getting to know low-light images with the Exclusively Dark dataset".
-- **BDD100K:** Yu et al., a large-scale diverse driving video database.
-
-
-
-
-
+- **BDD100K:** Yu et al., "BDD100K: A Diverse Driving Dataset for Heterogeneous Multitask Learning", CVPR 2020.
